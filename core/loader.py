@@ -268,6 +268,13 @@ def _parse_metadata(leading: list[list[Any]]) -> dict:
         if len(cells) == 1:
             meta.setdefault(_norm_key(cells[0]), "")
             continue
+        # 신버전 축별 표기: 'Step,X,1,Y,1,Z,0.2' → step_x, step_y, step_z
+        axes = [str(c).strip().upper() for c in cells[1::2]]
+        if len(cells) % 2 == 1 and all(a in ("X", "Y", "Z") for a in axes):
+            for axis, val in zip(axes, cells[2::2]):
+                meta[f"{_norm_key(cells[0])}_{axis.lower()}"] = (
+                    val.strip() if isinstance(val, str) else val)
+            continue
         # key,value 쌍을 2개씩 소비
         i = 0
         while i + 1 < len(cells) + 1 and i < len(cells):
@@ -419,22 +426,41 @@ def _is_labeled_numeric_row(row: Sequence[Any], min_count: int = 2) -> bool:
     return nums >= min_count
 
 
+# 좌표 라벨 두 가지. 장비 소프트웨어 버전에 따라 표기가 다르다.
+#   구버전: '(x)(y)' / '(x)(y)(z)'      신버전(2026-12 확인): '(x_y_z)'
+_LABEL_PARENS = re.compile(r"\((-?\d+)\)\s*\((-?\d+)\)(?:\s*\((-?\d+)\))?")
+_LABEL_JOINED = re.compile(r"\(\s*(-?\d+)\s*[_,;]\s*(-?\d+)(?:\s*[_,;]\s*(-?\d+))?\s*\)")
+
+
+def _label_xyz(cell: Any) -> Optional[tuple[int, int, int]]:
+    """좌표 라벨 → (x, y, z). z 표기가 없으면 0, 좌표 라벨이 아니면 None."""
+    text = str(cell)
+    m = _LABEL_PARENS.search(text) or _LABEL_JOINED.fullmatch(text.strip())
+    if m is None:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+
+
 def _is_coord_label(cell: Any) -> bool:
-    """'(x)(y)' 형태의 좌표 라벨인지 (요약행 'Average' 등과 구분)."""
-    return bool(re.search(r"\(-?\d+\)\s*\(-?\d+\)", str(cell)))
+    """좌표 라벨인지 (요약행 'Average' 등과 구분)."""
+    return _label_xyz(cell) is not None
 
 
 def _parse_point_labels(labels: Sequence[Any]) -> Optional[np.ndarray]:
-    """'(x)(y)' / '(x)(y)(z)' 형태 라벨 리스트 → (n, 2) 좌표 배열. 실패 시 None."""
-    coords: list[list[float]] = []
-    for lab in labels:
-        nums = re.findall(r"\((-?\d+)\)", str(lab))
-        if len(nums) < 2:
-            return None
-        coords.append([float(nums[0]), float(nums[1])])
-    if not coords:
+    """좌표 라벨 리스트 → (n, 3) 정수 좌표 배열 (x, y, z). 실패 시 None."""
+    xyz = [_label_xyz(lab) for lab in labels]
+    if not xyz or any(c is None for c in xyz):
         return None
-    return np.array(coords, dtype=float)
+    return np.array(xyz, dtype=int)
+
+
+def _grid_from_labels(xyz: np.ndarray) -> Optional[tuple[int, int]]:
+    """첫 z 층의 좌표가 빈칸·중복 없는 직사각형이면 (nx, ny), 아니면 None."""
+    layer = xyz[xyz[:, 2] == xyz[:, 2].min()][:, :2]
+    nx, ny = (int(v) for v in layer.max(axis=0) - layer.min(axis=0) + 1)
+    if len(layer) != nx * ny or len(np.unique(layer, axis=0)) != nx * ny:
+        return None
+    return nx, ny
 
 
 def _parse_labeled_equipment(leading: list[list[Any]],
@@ -443,7 +469,8 @@ def _parse_labeled_equipment(leading: list[list[Any]],
     """labeled equipment 포맷 → RamanData.
 
     각 행 = [라벨, 숫자…]. 첫 라벨행 = 파수축('X Axis'), 이후 = 스펙트럼.
-    데이터 행 라벨 '(x)(y)[(z)]' 에서 (x, y) 좌표를 파싱해 coords로 보관한다.
+    데이터 행 라벨 '(x)(y)[(z)]' 또는 '(x_y_z)' 에서 (x, y) 좌표를 파싱해 coords로 보관한다.
+    헤더에 Map Width/Height 가 없는 신버전 파일은 라벨에서 맵 크기를 구한다.
     내부 source_format 은 기존 파이프라인 호환을 위해 'equipment' 로 둔다.
     """
     labels = [row[0] for row in labeled_block]
@@ -457,11 +484,19 @@ def _parse_labeled_equipment(leading: list[list[Any]],
         spectra = spectra[:, good]
     waves, spectra = _sort_waves(waves, np.ascontiguousarray(spectra))
     # 데이터 행(파수축 제외) 라벨에서 좌표 파싱
-    coords = _parse_point_labels(labels[1:])
-    if coords is not None and coords.shape[0] != spectra.shape[0]:
-        coords = None
+    xyz = _parse_point_labels(labels[1:])
+    if xyz is not None and xyz.shape[0] != spectra.shape[0]:
+        xyz = None
     meta = _parse_metadata(leading)
     hints = _grid_hints(meta)
+    if xyz is not None and hints["map_width"] is None and hints["map_height"] is None:
+        size = _grid_from_labels(xyz)
+        if size is not None:
+            hints["map_width"], hints["map_height"] = float(size[0]), float(size[1])
+            # 이후 단계는 'x가 먼저 변하고 z 층이 차례로 이어지는' 순서를 가정한다
+            order = np.lexsort((xyz[:, 0], xyz[:, 1], xyz[:, 2]))
+            xyz, spectra = xyz[order], spectra[order]
+    coords = None if xyz is None else xyz[:, :2].astype(float)
     return RamanData(spectra=spectra, waves=waves, metadata=meta,
                      source_format="equipment", filename=filename,
                      coords=coords, **hints)
@@ -508,6 +543,11 @@ def _detect_and_parse(rows: list[list[Any]], filename: Optional[str]) -> RamanDa
                     labeled_block.append(r)
                 else:
                     break
+            if len(labeled_block) < 2:
+                sample = next((str(r[0]) for r in rows[first_lab + 1:]
+                               if _is_labeled_numeric_row(r)), "없음")
+                raise ValueError("측정점 좌표를 읽지 못했습니다. 지원하는 표기는 "
+                                 f"(x)(y)(z) 와 (x_y_z) 입니다. 파일의 표기: {sample}")
             return _parse_labeled_equipment(rows[:first_lab], labeled_block, filename)
         raise ValueError("숫자 데이터 행을 찾을 수 없습니다: 지원되지 않는 포맷입니다.")
 
