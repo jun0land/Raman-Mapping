@@ -580,22 +580,30 @@ def make_heatmap(grid: np.ndarray, config: Optional[PlotConfig] = None) -> go.Fi
 
 
 def add_click_grid(fig: "go.Figure", ny: int, nx: int,
-                   config: Optional[PlotConfig] = None) -> None:
+                   config: Optional[PlotConfig] = None,
+                   values: Optional[np.ndarray] = None) -> None:
     """2D 히트맵 위에 투명 클릭 타깃 산점 레이어를 추가한다 (in-place).
 
     plotly 의 Heatmap 트레이스는 클릭/박스 선택(selection) 이벤트를 지원하지 않아
     st.plotly_chart(on_select=...) 로는 픽셀 클릭이 잡히지 않는다. 픽셀 중심마다
     완전 투명한 마커를 깔아 두면 클릭이 산점 포인트로 잡혀 (x, y)가 이벤트에 실린다.
-    hover 는 숨겨 히트맵 자체 hovertemplate 를 방해하지 않는다.
+    hoverinfo="skip" 이면 Plotly 가 클릭 이벤트도 보내지 않으므로 쓰면 안 된다.
+    대신 이 레이어가 히트맵과 같은 내용의 hover 를 직접 보여준다(values 필요).
     """
     cfg = config or PlotConfig()
     xs = _axis_coords(nx, cfg.step_x, cfg.x0)
     ys = _axis_coords(ny, cfg.step_y, cfg.y0)
     X, Y = np.meshgrid(xs, ys)
+    hover = (dict(hoverinfo="none") if values is None else dict(
+        customdata=np.asarray(values, dtype=float).ravel(),
+        hovertemplate="x=%{x}<br>y=%{y}<br>값=%{customdata:.4g}<extra></extra>",
+        hoverlabel=dict(bgcolor="white", font=dict(color="#1a1a1a"))))
     fig.add_trace(go.Scattergl(
         x=X.ravel(), y=Y.ravel(), mode="markers",
         marker=dict(size=14, opacity=0),
-        hoverinfo="skip", showlegend=False, name="_click_targets",
+        # 클릭한 뒤에도 투명하게 유지 (선택 표시가 맵을 가리지 않도록)
+        selected=dict(marker=dict(opacity=0)), unselected=dict(marker=dict(opacity=0)),
+        showlegend=False, name="_click_targets", **hover,
     ))
 
 

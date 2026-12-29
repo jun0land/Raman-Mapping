@@ -154,3 +154,13 @@ def test_mpl_surface_builds_without_error():
     fig = plot.make_matplotlib_surface(np.arange(9.0).reshape(3, 3), c, dpi=72)
     assert fig.axes[0].get_title() == "T$_{c}$"
     plt.close(fig)
+
+
+def test_click_grid_receives_clicks():
+    """hoverinfo='skip' 이면 Plotly 가 클릭 이벤트를 보내지 않는다 (픽셀 클릭 회귀)."""
+    grid = np.arange(6, dtype=float).reshape(2, 3)
+    fig = plot.make_heatmap(grid, plot.PlotConfig())
+    plot.add_click_grid(fig, 2, 3, plot.PlotConfig(), values=grid)
+    layer = fig.data[-1]
+    assert layer.hoverinfo != "skip"
+    assert list(layer.customdata) == list(range(6))

@@ -25,30 +25,10 @@ from core import loader, preprocess, extract, grid, plot
 
 
 def section(label: str, description: str = "") -> None:
-    """섹션 헤더 — st.subheader(divider="orange") + caption.
-
-    (streamlit-extras의 deprecated colored_header 대체. divider 색 orange는
-    테마 accent #ed542b 와 시각적으로 일치.)
-    """
-    st.subheader(label, divider="orange")
+    """작은 소제목 + 설명 한 줄. 상자나 구분선 없이 글자로만 구획을 나눈다."""
+    st.markdown(f"<div class='sec'>{escape(label)}</div>", unsafe_allow_html=True)
     if description:
         st.caption(description)
-
-
-def hint_label(text: str, info: str = "", warn: str = "") -> str:
-    """라벨 + 호버 툴팁 아이콘 HTML.
-
-    라벨을 위젯 왼쪽에 두는 배치에서는 위젯 label 을 collapsed 로 숨기므로
-    Streamlit 기본 help 아이콘을 쓸 수 없다. 그래서 브라우저 기본 title 툴팁을
-    쓰는 아이콘(❓ 설명 · ⚠️ 주의)을 라벨 옆에 직접 붙인다.
-    (라벨이 보이는 위젯은 Streamlit 의 help= 를 그대로 쓰는 편이 낫다.)
-    """
-    out = f"<span style='font-weight:600'>{escape(text)}</span>"
-    if warn:
-        out += (f" <span title='{escape(warn)}' style='cursor:help'>⚠️</span>")
-    if info:
-        out += (f" <span title='{escape(info)}' style='cursor:help'>❓</span>")
-    return out
 
 
 # ===========================================================================
@@ -91,11 +71,6 @@ OP_LABELS = {
 # core/plot.py 의 폴백 체인이 Pretendard 로 조용히 대체한다(목록엔 그대로 유지).
 FONTS = ["Myriad Pro", "Arial", "Times New Roman", "Pretendard", "Calibri",
          "Helvetica", "Nanum Gothic"]
-
-# 데이터 정보(① 포맷 metric) 표시용 친화 라벨.
-# loader 의 내부 source_format 값("equipment"/"wide"/"long")은 그대로 유지한다
-# (테스트가 "equipment" 에 의존). 화면에 보이는 텍스트만 매핑한다.
-FORMAT_LABELS = {"equipment": "WEVE", "wide": "Wide", "long": "Long"}
 
 # 세션 기본값 (모든 위젯 key를 여기서 초기화 → 프리셋/최상단 파이프라인이 안전하게 읽음)
 DEFAULTS = {
@@ -175,7 +150,7 @@ def init_state():
 
 
 # ===========================================================================
-# 1. 페이지 설정 + Liquid Glass CSS
+# 1. 페이지 설정 + CSS
 # ===========================================================================
 st.set_page_config(page_title="Raman Mapping Studio", layout="wide",
                    page_icon="🔬")
@@ -185,22 +160,10 @@ init_state()
 # 이미지는 static/ 정적 서빙(.streamlit/config.toml 의 enableStaticServing)으로 제공한다.
 # base64 로 CSS 에 인라인하면 브라우저가 캐시할 수 없어 전체 rerun 마다 재전송되지만,
 # 정적 URL 이면 최초 1회만 내려받고 이후 캐시된다.
-# (배경 원본 4096² PNG 8.9MB → 인라인 11.8MB 였던 것을 1600² JPEG 117KB 로 줄인 뒤
-#  정적 서빙으로 전환 — 인라인 페이로드 0.)
 _STATIC = "app/static"          # Streamlit 정적 서빙 경로 (앱 루트 기준 상대 URL)
-_BG_URL = f"{_STATIC}/liquid_bg.jpg"
 _LOGO_URL = f"{_STATIC}/logo.png"
 
-# 파일이 없으면 배경 없이 그라데이션으로 우아하게 폴백한다.
-_has_bg = (APP_DIR / "static" / "liquid_bg.jpg").exists()
 _has_logo = (APP_DIR / "static" / "logo.png").exists()
-
-_bg_layer = (
-    f"linear-gradient(rgba(255,255,255,0.72), rgba(255,255,255,0.82)), "
-    f"url('{_BG_URL}')"
-    if _has_bg else
-    "linear-gradient(135deg, #fdf0ec 0%, #f7f7fb 100%)"
-)
 
 custom_css = f"""
 <style>
@@ -228,76 +191,39 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {{
     font-family: 'Myriad Pro', 'Pretendard', 'Nanum Gothic', -apple-system, sans-serif !important;
 }}
 
-.stApp {{
-    background: {_bg_layer};
-    background-size: cover;
-    background-attachment: fixed;
-    background-position: center;
+/* 색은 흰 바탕 + 회색 선 + 강조색 하나. 상자 대신 여백과 얇은 선으로 구획한다. */
+.stApp {{ background: #ffffff; }}
+[data-testid="stHeader"] {{ background: transparent; }}
+[data-testid="stSidebar"] {{ background: #faf8f7; border-right: 1px solid #ebe6e3; }}
+
+.block-container {{
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 2.6rem 4.6rem 3rem 2.5rem;   /* 오른쪽은 ? 단추 자리 */
 }}
 
-/* 컨테이너 투명화 */
-[data-testid="stHeader"], [data-testid="stToolbar"] {{ background: transparent !important; }}
-[data-testid="stAppViewContainer"], .main .block-container {{ background: transparent !important; }}
+/* 머리글: 로고 + 이름 한 줄 */
+.app-head {{ display: flex; align-items: center; gap: 10px; }}
+.app-head img {{ height: 28px; width: auto; }}
+.app-head b {{ font-size: 1.25rem; font-weight: 700; color: #1a1a1a; letter-spacing: -0.3px; }}
 
-/* Glassmorphism */
-[data-testid="stForm"],
-[data-testid="stExpander"],
-[data-testid="stVerticalBlockBorderWrapper"],
-.title-glass-container {{
-    background: rgba(255,255,255,0.15);
-    backdrop-filter: blur(48px) saturate(150%);
-    -webkit-backdrop-filter: blur(48px) saturate(150%);
-    border: 1px solid rgba(255,255,255,0.35);
-    border-radius: 20px;
-    box-shadow: 0 12px 32px rgba(0,0,0,0.05);
-    padding: 24px;
-}}
+/* 파일 요약 한 줄 */
+.file-line {{ color: #7a716c; font-size: 0.9rem; line-height: 1.6; padding-top: 6px;
+              font-variant-numeric: tabular-nums; }}
+.file-line b {{ color: #1a1a1a; font-weight: 700; margin-right: 10px; overflow-wrap: anywhere; }}
+.file-line span + span::before {{ content: "·"; margin: 0 8px; color: #c9c0bb; }}
 
-/* 사이드바 글래스 */
-[data-testid="stSidebar"] > div:first-child {{
-    background: rgba(255,255,255,0.28);
-    backdrop-filter: blur(40px) saturate(150%);
-    -webkit-backdrop-filter: blur(40px) saturate(150%);
-}}
+.sec {{ font-weight: 700; font-size: 0.95rem; color: #1a1a1a; margin: 0.35rem 0 0; }}
 
-/* 타이틀 헤더 */
-.title-glass-container {{
-    display: flex; align-items: center; gap: 18px;
-    border-left: 6px solid {ACCENT};
-    margin-bottom: 18px;
-}}
-.title-glass-container img {{ height: 52px; width: auto; }}
-.title-glass-container h2 {{
-    margin: 0; font-weight: 800; color: #1c1c1e; text-shadow: none;
-    letter-spacing: -0.5px;
-}}
-.title-glass-container .subtitle {{ color: #6b6b70; font-size: 0.92rem; }}
+/* 탭: 선택한 것만 강조색 */
+.stTabs [data-baseweb="tab-list"] {{ gap: 18px; }}
+.stTabs [data-baseweb="tab"] {{ background: transparent !important; padding: 6px 0; color: #7a716c; }}
+.stTabs [aria-selected="true"] {{ color: {ACCENT} !important; }}
 
-/* 탭 — 배경 하이라이트 제거(모든 상태 투명), 선택 표시는 텍스트색+밑줄만 */
-.stTabs [data-baseweb="tab-list"] {{
-    background: transparent !important;
-    gap: 6px;
-}}
-.stTabs [data-baseweb="tab"],
-.stTabs [data-baseweb="tab"]:hover,
-.stTabs [data-baseweb="tab"]:active,
-.stTabs [data-baseweb="tab"]:focus,
-.stTabs [data-baseweb="tab"][aria-selected="true"] {{
-    background: transparent !important;
-    background-color: transparent !important;
-    border-radius: 12px 12px 0 0; padding: 8px 20px; font-weight: 600;
-}}
-/* 내부 하이라이트 요소까지 투명 처리 */
-.stTabs [data-baseweb="tab"] > div,
-.stTabs [data-baseweb="tab"] [data-baseweb="tab-highlight"],
-.stTabs [data-baseweb="tab-highlight"] {{
-    background: transparent !important;
-    background-color: transparent !important;
-}}
-.stTabs [aria-selected="true"] {{
-    color: {ACCENT} !important;
-    border-bottom: 3px solid {ACCENT} !important;
-}}
+/* 접는 메뉴: 테두리 없이 얇은 선 하나 */
+[data-testid="stExpander"] details {{ border: 0; border-top: 1px solid #ebe6e3; border-radius: 0; }}
+[data-testid="stExpander"] summary {{ padding: 0.7rem 0; font-weight: 600; background: transparent; }}
+[data-testid="stExpanderDetails"] {{ padding: 0 0 1rem; }}
 
 /* 매뉴얼 JS 주입용 iframe — 화면 공간을 차지하지 않도록 컨테이너를 접는다.
    (display:none 대신 height:0 으로 두어 iframe 이 확실히 로드·실행되게 한다) */
@@ -309,35 +235,11 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {{
     overflow: hidden !important;
 }}
 
-/* 콘텐츠 고정 최대폭 + 가운데 정렬 — 넓은 모니터에서 여백만 늘고 레이아웃은 동일하게
-   유지(공간만 늘어나 성겨 보이는 문제 방지). 좁은 화면에서는 자연스럽게 reflow. */
-.block-container {{
-    max-width: 1560px;
-    margin: 0 auto;
-    padding-left: 3rem;
-    padding-right: 3rem;
-}}
-
-/* 파일 업로더 */
-[data-testid="stFileUploader"] section {{
-    background: rgba(255,255,255,0.25);
-    border: 2px dashed {ACCENT};
-    border-radius: 16px;
-}}
-
-/* 입력/셀렉트 글래스 */
-[data-baseweb="select"] > div, .stNumberInput input, .stTextInput input {{
-    background: rgba(255,255,255,0.35) !important;
-    border-radius: 10px !important;
-}}
-
-/* 색상 선택 스와치 — 기본이 과하게 커서 아담한 정사각으로 축소.
-   바깥 컨테이너가 원래 높이를 유지해 위로 붙어 보이므로, 컨테이너 높이를 줄이고
-   flex 로 세로 중앙 정렬한다 (같은 행의 크기 입력칸과 눈높이 일치). */
+/* 색상 선택 스와치 — 같은 행의 크기 입력칸과 눈높이를 맞춘다 */
 [data-testid="stColorPickerBlock"] {{
     width: 30px !important;
     height: 30px !important;
-    border-radius: 8px !important;
+    border-radius: 6px !important;
 }}
 [data-testid="stColorPicker"] {{
     min-height: 0 !important;
@@ -346,35 +248,11 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {{
     align-items: center !important;
 }}
 
+[data-testid="stPopoverBody"] {{ min-width: 420px; }}
+
 /* 버튼 */
-.stButton > button, .stDownloadButton > button {{
-    background: rgba(255,255,255,0.35);
-    border: 1px solid rgba(255,255,255,0.5);
-    border-radius: 12px; font-weight: 600; color: #1c1c1e;
-    transition: all 0.18s ease;
-}}
-.stButton > button:hover, .stDownloadButton > button:hover {{
-    transform: translateY(-2px);
-    border-color: {ACCENT}; color: {ACCENT};
-    box-shadow: 0 6px 18px rgba(237,84,43,0.18);
-}}
-.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{
-    background: linear-gradient(135deg, {ACCENT}, #f68b21);
-    color: white; border: none;
-}}
-.stButton > button[kind="primary"]:hover {{ color: white; opacity: 0.94; }}
-
-/* metric 카드 */
-[data-testid="stMetric"] {{
-    background: rgba(255,255,255,0.30);
-    border-radius: 14px; padding: 12px 16px;
-    border: 1px solid rgba(255,255,255,0.4);
-}}
-/* metric 값/라벨 크기 축소 (① 데이터 정보 등 st.metric 전역) */
-[data-testid="stMetricValue"] {{ font-size: 1.5rem !important; }}
-[data-testid="stMetricLabel"] {{ font-size: 0.8rem !important; }}
-
-h1, h2, h3, h4, p, label, span {{ text-shadow: none; }}
+.stButton > button:hover, .stDownloadButton > button:hover {{ border-color: {ACCENT}; color: {ACCENT}; }}
+.stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover {{ color: #fff; }}
 </style>
 """
 st.markdown(custom_css, unsafe_allow_html=True)
@@ -414,15 +292,12 @@ _MANUAL_HTML = r"""
       #nbedl-manual-root, #nbedl-manual-root * { box-sizing: border-box;
         font-family: 'Pretendard', -apple-system, 'Nanum Gothic', sans-serif; }
       #nbedl-manual-tab {
-        position: fixed; top: 28%; right: 0; z-index: 2147483000;
-        writing-mode: vertical-rl; text-orientation: mixed;
-        background: linear-gradient(160deg, #ed542b, #f68b21);
-        color: #fff; font-weight: 700; letter-spacing: 2px; font-size: 15px;
-        padding: 20px 11px; border-radius: 14px 0 0 14px; cursor: pointer;
-        box-shadow: -4px 4px 18px rgba(0,0,0,0.20); user-select: none;
-        transition: padding-right .2s ease, box-shadow .2s ease; }
-      #nbedl-manual-tab:hover {
-        padding-right: 15px; box-shadow: -6px 6px 22px rgba(237,84,43,0.35); }
+        position: fixed; right: 18px; bottom: 64px; z-index: 999990;
+        width: 36px; height: 36px; border-radius: 50%; cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+        background: #fff; color: #7a716c; border: 1px solid #ddd6d2;
+        font-weight: 700; font-size: 16px; user-select: none; }
+      #nbedl-manual-tab:hover { color: #ed542b; border-color: #ed542b; }
       #nbedl-manual-backdrop {
         position: fixed; inset: 0; z-index: 2147483100;
         background: rgba(20,20,28,0.34);
@@ -435,12 +310,12 @@ _MANUAL_HTML = r"""
         background: rgba(255,255,255,0.94);
         backdrop-filter: blur(26px) saturate(160%);
         -webkit-backdrop-filter: blur(26px) saturate(160%);
-        border-left: 6px solid #ed542b;
-        box-shadow: -14px 0 44px rgba(0,0,0,0.24);
+        border-left: 1px solid #ddd6d2;
         transform: translateX(105%);
         transition: transform .38s cubic-bezier(.22,.61,.36,1);
         overflow-y: auto; padding: 24px 26px 64px; color: #23252a; }
-      #nbedl-manual-root.open #nbedl-manual-panel { transform: translateX(0); }
+      #nbedl-manual-root.open #nbedl-manual-panel { transform: translateX(0);
+        box-shadow: -14px 0 44px rgba(0,0,0,0.18); }
       #nbedl-manual-root.open #nbedl-manual-backdrop { opacity: 1; pointer-events: auto; }
       #nbedl-manual-close {
         position: absolute; top: 16px; right: 18px; width: 34px; height: 34px;
@@ -470,56 +345,35 @@ _MANUAL_HTML = r"""
     var root = pdoc.createElement('div');
     root.id = 'nbedl-manual-root';
     root.innerHTML = `
-      <div id="nbedl-manual-tab">📖 사용 설명서</div>
+      <div id="nbedl-manual-tab" role="button" title="사용 설명서" aria-label="사용 설명서">?</div>
       <div id="nbedl-manual-backdrop"></div>
       <div id="nbedl-manual-panel">
         <button id="nbedl-manual-close" aria-label="닫기">✕</button>
-        <h3>📖 Raman Mapping Studio · 사용 설명서</h3>
-        <p class="nbedl-sub">아래 순서대로 따라 하면 측정 파일에서 논문·보고서용 매핑 이미지까지 만들 수 있습니다.</p>
+        <h3>Raman Mapping Studio 사용 설명서</h3>
 
-        <h4>STEP 1 · 파일 업로드</h4>
-        <p>왼쪽 사이드바 <b>⚙️ 전역 설정</b>에서 <b>.xlsx / .csv / .txt(.tsv)</b> 파일을 올립니다. 포맷은 자동 감지됩니다.</p>
+        <h4>1. 파일 올리기</h4>
+        <p>왼쪽 메뉴에 <b>.csv / .txt / .xlsx</b> 파일을 올립니다. 형식과 맵 크기는 자동으로 읽습니다. 맵 크기가 다르게 나오면 <b>그리드 nx · ny</b>를 직접 고칩니다.</p>
 
-        <h4>STEP 2 · 그리드 nx · ny 설정</h4>
-        <p><b>nx(열) × ny(행)</b>이 측정 포인트 수와 정확히 일치해야 합니다. 안 맞으면 상단에 친절한 안내 에러가 뜨니 값을 조정하세요. <b>① 데이터 정보</b>의 포인트 수·메타 힌트를 참고하세요.</p>
+        <h4>2. 전처리 (선택)</h4>
+        <p>왼쪽 메뉴의 <b>전처리</b>에서 배경 제거, 정규화, 스파이크 제거, 평활을 켭니다. ALS는 400개 스펙트럼에 약 4초가 걸리므로 빠른 작업에는 poly를 권장합니다.</p>
 
-        <h4>STEP 3 · 전처리 (선택 · 탭 ②)</h4>
-        <p>cosmic ray 제거 · baseline(off / ALS / poly) · Savitzky–Golay 평활 · normalize 토글. <b>ALS는 400 스펙트럼 기준 약 4초</b>로 가장 무겁습니다. 빠른 작업엔 off·poly 권장, 동일 설정은 캐시로 즉시 반영됩니다.</p>
+        <h4>3. 값 고르기</h4>
+        <p>맵 오른쪽 <b>값</b> 탭에서 어떤 값을 그릴지 고르고 파수(cm⁻¹)를 입력합니다.</p>
 
-        <h4>STEP 4 · 매핑 값 추출 (③)</h4>
-        <p>single · peak_max · peak_area · peak_position · fwhm · ratio 중 선택하고 해당 <b>파수(cm⁻¹) 구간</b>을 입력합니다. ratio는 A(분자)·B(분모) 두 구간을 지정합니다.</p>
+        <h4>4. 방향 맞추기</h4>
+        <p><b>방향</b> 탭에서 현미경 사진과 비교하며 맞춥니다. 장비마다 스캔 방식이 달라 자동으로 판별할 수 없으므로, 반드시 실제 이미지와 대조하세요.</p>
 
-        <h4>STEP 5 · 방향 정렬 ⭐ (④)</h4>
-        <p>scan(raster / snake) · 시작 코너 · flip / rotate / transpose를 <b>optic 이미지와 비교하며</b> 맞춥니다. 아래 최종 뷰에 실시간 미리보기로 반영되니 눈으로 확인하며 조정하세요. <b>추측하지 말고</b> 실제 이미지와 대조합니다.</p>
+        <h4>5. 그림 다듬기</h4>
+        <p><b>색상 · 글자 · 축</b> 탭에서 조절하면 맵에 바로 반영됩니다. 3D는 맵 아래 슬라이더로 각도를 정합니다. 마우스로 돌린 각도는 저장되지 않습니다.</p>
 
-        <h4>STEP 6 · 히트맵 서식 (⑤)</h4>
-        <p>colormap · z-range(자동 2–98%) · 축 라벨과 μm step · colorbar · 폰트(Myriad Pro 등) · 보간 · 1:1 종횡비. 서식 변경은 무거운 재계산 없이 즉시 반영됩니다.</p>
+        <h4>6. 스펙트럼 확인</h4>
+        <p>맵에서 픽셀을 클릭하면 아래에 그 지점의 원본 스펙트럼(전처리 전)이 나옵니다.</p>
 
-        <h4>STEP 7 · 2D / 3D 뷰 + 카메라</h4>
-        <p>보기 방식에서 2D 히트맵 ↔ 3D 표면을 전환. 3D는 <b>방위각 · 고도 · 줌</b> 슬라이더로 각도를 잡습니다. 마우스 드래그는 자유 관찰용이며, <b>Export 각도는 슬라이더·프리셋 값</b>이 기준입니다.</p>
+        <h4>7. 내보내기 · 프리셋</h4>
+        <p>왼쪽 메뉴의 <b>내보내기</b>에서 이미지와 Origin용 CSV · XLSX를 받습니다. 자주 쓰는 설정은 <b>프리셋</b>으로 저장합니다.</p>
 
-        <h4>STEP 8 · 스펙트럼 뷰어 (⑥)</h4>
-        <p>히트맵 픽셀을 <b>클릭</b>하거나 X / Y를 입력하면 그 지점의 <b>원본 스펙트럼(전처리 전)</b>을 확인해 QC할 수 있습니다.</p>
-
-        <h4>STEP 9 · Export</h4>
-        <p>사이드바 💾 Export: <b>PNG(투명) / JPG(흰 배경) / SVG / PDF</b> 이미지, <b>CSV · XLSX 매트릭스</b>(Origin에 그대로 붙여넣기), <b>설정 JSON</b>. 화면의 Plotly 뷰를 그대로 저장합니다.</p>
-
-        <h4>STEP 10 · 프리셋 저장 · 불러오기</h4>
-        <p>장비별 방향·서식 조합을 이름 붙여 저장하고 재사용하세요(예: WITec_100x). Reset으로 전체 초기화할 수 있습니다.</p>
-
-        <h4>STEP 11 · 배치 처리 (탭 📦)</h4>
-        <p>여러 파일에 현재 설정을 일괄 적용 → 파일당 <b>2D PNG + 3D PNG + CSV</b>를 ZIP으로 받습니다. nx · ny가 맞는 파일만 처리됩니다.</p>
-
-        <div class="nbedl-note">
-          <b>⚠️ 주의사항 & 팁</b>
-          <ul>
-            <li><b>원본 데이터는 불변</b> — 모든 전처리·변환은 사본에만 적용됩니다.</li>
-            <li><b>ALS는 무겁습니다</b> — 필요할 때만 사용하고 캐시를 활용하세요.</li>
-            <li><b>방향은 자동 판별 불가</b> — 장비마다 스캔 방식이 달라 optic 이미지로 직접 맞춰야 합니다.</li>
-            <li><b>nx · ny 정합성</b>이 안 맞으면 매핑이 생성되지 않습니다.</li>
-            <li>서식 · 카메라 조정은 <b>무거운 재계산 없이 즉시</b> 반영됩니다.</li>
-          </ul>
-        </div>
+        <h4>8. 여러 파일 처리</h4>
+        <p><b>배치 처리</b> 탭에 파일을 여러 개 올리면 현재 설정을 모두 적용해 ZIP으로 받습니다. 그리드가 맞는 파일만 처리됩니다.</p>
       </div>`;
     pdoc.body.appendChild(root);
 
@@ -867,21 +721,62 @@ def grid_xlsx_bytes(gridarr) -> bytes:
 # ===========================================================================
 # 5. 사이드바 — 파일 업로드 / 그리드 / Export / 프리셋 / Reset
 # ===========================================================================
+def render_preprocess_controls(raman) -> None:
+    """전처리 옵션 (사이드바). 값이 바뀌면 전체 rerun → 전처리 캐시 갱신."""
+    ss = st.session_state
+    wmin, wmax = float(raman.waves.min()), float(raman.waves.max())
+    clamp_wave_params(wmin, wmax)      # 위젯을 만들기 전에 범위를 맞춘다
+    with st.expander("전처리"):
+        st.selectbox("배경 제거 (baseline)", ["off", "als", "poly"], key="pp_baseline",
+                     help="스펙트럼 아래 깔린 완만한 배경(형광 등)을 추정해 뺍니다.\n\n"
+                          "- als: 복잡한 배경에도 잘 맞지만 400개 스펙트럼에 약 4초\n"
+                          "- poly: 다항식 근사. 빠르지만 복잡한 배경에는 부정확")
+        if ss.pp_baseline == "als":
+            st.number_input("λ (lam)", min_value=1.0, step=1000.0, key="pp_als_lam",
+                            format="%.0f")
+            ba1, ba2 = st.columns(2)
+            ba1.number_input("p", min_value=0.0001, max_value=0.5, step=0.001,
+                             key="pp_als_p", format="%.4f")
+            ba2.number_input("반복 횟수", min_value=1, max_value=50, step=1,
+                             key="pp_als_niter")
+        elif ss.pp_baseline == "poly":
+            st.number_input("다항식 차수", min_value=0, max_value=15, step=1,
+                            key="pp_poly_order")
+        st.selectbox("정규화", ["off", "max", "peak"], key="pp_norm",
+                     help="- max: 각 스펙트럼을 자신의 최댓값으로 나눔\n"
+                          "- peak: 지정한 파수의 세기로 나눔")
+        if ss.pp_norm == "peak":
+            st.number_input("기준 파수 (cm⁻¹)", min_value=wmin, max_value=wmax, step=1.0,
+                            key="pp_norm_peak")
+        st.checkbox("스파이크 제거 (cosmic ray)", key="pp_cosmic",
+                    help="1~2채널 폭의 비정상적으로 뾰족한 신호를 주변 값으로 바꿉니다. "
+                         "threshold가 낮을수록 더 많이 제거합니다.")
+        if ss.pp_cosmic:
+            cc1, cc2 = st.columns(2)
+            cc1.number_input("threshold", min_value=1.0, max_value=20.0, step=0.5,
+                             key="pp_cosmic_thr", help="MAD 배수")
+            cc2.number_input("window", min_value=3, max_value=51, step=2,
+                             key="pp_cosmic_win", help="홀수")
+        st.checkbox("평활 (Savitzky-Golay)", key="pp_smooth",
+                    help="피크의 높이와 폭을 비교적 잘 보존하면서 노이즈를 줄입니다. "
+                         "window가 클수록 매끄럽지만 피크가 뭉개집니다.")
+        if ss.pp_smooth:
+            sm1, sm2 = st.columns(2)
+            sm1.number_input("window", min_value=3, max_value=101, step=2,
+                             key="pp_smooth_win", help="홀수")
+            sm2.number_input("차수", min_value=0, max_value=10, step=1,
+                             key="pp_smooth_poly")
+
+
 with st.sidebar:
-    logo_html = (f"<img src='{_LOGO_URL}' "
-                 f"style='height:40px;margin-bottom:8px;'/>" if _has_logo else "")
-    st.markdown(logo_html, unsafe_allow_html=True)
-    st.markdown("#### ⚙️ 전역 설정")
-    # 실행 중인 코드가 어느 커밋인지 화면에서 바로 확인하는 진단 스탬프.
-    # (기본값이 반영 안 될 때 '스테일 서버 vs 코드 버그'를 즉시 구분할 수 있다)
-    
-    up = st.file_uploader("라만 매핑 파일 (.xlsx / .csv / .txt)",
+    up = st.file_uploader("라만 매핑 파일",
                           type=["xlsx", "xls", "csv", "txt", "tsv"],
                           key="uploader")
 
     # ---- 파일 로드 (nx/ny 위젯 생성보다 먼저 — 메타 자동 그리드 세팅을 위해) ----
     raman = None
     load_error = None
+    up_name = up.name if up is not None else ""
     if up is not None:
         try:
             raman = cached_load(up.getvalue(), up.name)
@@ -900,32 +795,23 @@ with st.sidebar:
                     st.session_state.ny = _ny_m
                 st.session_state["_autogrid_file"] = _file_tag
 
-    st.markdown("**그리드 크기**")
-    st.caption("메타데이터에 Map Width/Height 가 있으면 자동 설정됩니다. "
-               "직접 수정도 가능합니다.")
     gc1, gc2 = st.columns(2)
-    gc1.number_input("nx (열)", min_value=1, max_value=1000, step=1, key="nx")
+    gc1.number_input("그리드 nx (열)", min_value=1, max_value=1000, step=1, key="nx",
+                     help="파일에서 맵 크기를 읽으면 자동으로 채워집니다. 직접 고칠 수도 있습니다.")
     gc2.number_input("ny (행)", min_value=1, max_value=1000, step=1, key="ny")
+
+    if raman is not None:
+        render_preprocess_controls(raman)
 
 # ===========================================================================
 # 6. 타이틀 헤더
 # ===========================================================================
-logo_img = (f"<img src='{_LOGO_URL}'/>" if _has_logo else "")
-st.markdown(
-    f"""
-    <div class="title-glass-container">
-        {logo_img}
-        <div>
-            <h2>Raman Mapping Studio</h2>
-            <div class="subtitle">라만 매핑 데이터 · 2D Contour Color Fill 및 3D Color Map Surface 지원</div>
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+logo_img = (f"<img src='{_LOGO_URL}' alt=''/>" if _has_logo else "")
+st.markdown(f"<div class='app-head'>{logo_img}<b>Raman Mapping Studio</b></div>",
+            unsafe_allow_html=True)
 
 if load_error:
-    st.error(f"⚠️ 파일을 불러올 수 없습니다: {load_error}")
+    st.error(f"파일을 불러올 수 없습니다: {load_error}")
 
 # ===========================================================================
 # 7. 파이프라인 계산 (최상단 — 세션 config로부터, 사이드바 export/탭이 공유)
@@ -1054,8 +940,7 @@ def _set_camera(azim: float, elev: float, zoom: float):
 
 
 with st.sidebar:
-    st.divider()
-    with st.expander("🖼️ 내보내기 설정 (해상도)", expanded=False):
+    with st.expander("내보내기", expanded=False):
         # 2단계 "이미지 생성 → 다운로드" 흐름 (요청 시에만 kaleido 실행).
         # 예전엔 프래그먼트가 매 rerun 마다 4개 포맷을 EAGER 로 export_image_bytes 로
         # 만들어(포맷당 ~2s) 슬라이더/뷰 조정마다 수초 지연이 있었다. 이제 "이미지 생성"
@@ -1078,7 +963,7 @@ with st.sidebar:
                              key="exp_fmt")
         fmt, fmt_mime, fmt_ext = _FMT_MAP[fmt_label]
 
-        if st.button("🖼️ 이미지 생성", use_container_width=True):
+        if st.button("이미지 생성", use_container_width=True):
             # (사이드바는 모듈 스코프라 _export_used_fallback 재대입에 global 선언
             #  불필요 — 오히려 SyntaxError. export_image_bytes 안에서 global 로 갱신됨.)
             gridarr = st.session_state.get("_last_grid")
@@ -1110,19 +995,19 @@ with st.sidebar:
                 f"{st.session_state.get('_gen_fmt_label')}** "
                 f"(DPI {st.session_state.get('_gen_dpi')})")
             st.download_button(
-                "🖼️ 이미지 다운로드",
+                "이미지 다운로드",
                 data=st.session_state["_gen_img"],
                 file_name=st.session_state.get("_gen_img_name", "raman_map.png"),
                 mime=st.session_state.get("_gen_img_mime", "image/png"),
                 use_container_width=True)
             st.download_button(
-                "📊 CSV 매트릭스",
+                "CSV 매트릭스",
                 data=st.session_state["_gen_csv"],
                 file_name="raman_matrix.csv", mime="text/csv",
                 use_container_width=True,
                 help="Origin 붙여넣기용, 헤더/인덱스 없음")
             st.download_button(
-                "📊 XLSX 매트릭스",
+                "XLSX 매트릭스",
                 data=st.session_state["_gen_xlsx"],
                 file_name="raman_matrix.xlsx",
                 mime="application/vnd.openxmlformats-officedocument."
@@ -1135,7 +1020,7 @@ with st.sidebar:
                        "최신 상태로 저장됩니다. 3D는 마우스-드래그 회전은 아직 저장에 "
                        "반영 안 됨(슬라이더/프리셋 기준).")
 
-    with st.expander("📌 프리셋 (방향/서식 저장·불러오기)", expanded=False):
+    with st.expander("프리셋", expanded=False):
         pname = st.text_input("프리셋 이름", key="preset_name",
                               placeholder="예: WITec_100x")
         if st.button("현재 설정 저장", use_container_width=True):
@@ -1156,19 +1041,19 @@ with st.sidebar:
         pa, pd_ = st.columns(2)
         pa.button("적용", use_container_width=True,
                   on_click=_preset_load_callback)
-        pd_.button("🗑️ 삭제", use_container_width=True,
+        pd_.button("삭제", use_container_width=True,
                    on_click=_preset_delete_callback)
 
         # 선택 프리셋 개별 다운로드 (클라우드 배포 대비 백업·이식용)
         _sel = st.session_state.get("preset_select")
         if _sel and _sel != "—" and (PRESET_DIR / _sel).exists():
-            st.download_button("📤 선택 프리셋 다운로드",
+            st.download_button("선택한 프리셋 다운로드",
                                data=(PRESET_DIR / _sel).read_bytes(),
                                file_name=_sel, mime="application/json",
                                use_container_width=True)
 
         # 프리셋 JSON 업로드 → presets/ 에 저장 (재부팅으로 사라져도 복원 가능)
-        up = st.file_uploader("📥 프리셋 JSON 업로드", type=["json"],
+        up = st.file_uploader("프리셋 JSON 업로드", type=["json"],
                               key="preset_upload")
         if up is not None:
             _sig = (up.name, up.size)
@@ -1195,8 +1080,7 @@ with st.sidebar:
                    "재부팅되면 UI로 만든 프리셋은 사라질 수 있으니, 중요한 설정은 "
                    "다운로드해 보관하고 필요할 때 업로드하세요.")
 
-    st.divider()
-    st.button("🔄 전체 초기화 (Reset)", use_container_width=True,
+    st.button("설정 초기화", use_container_width=True,
               on_click=_reset_callback)
 
 
@@ -1208,8 +1092,8 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
     """값싼 시각화 영역 전용 프래그먼트 (Streamlit @st.fragment).
 
     무거운 상단 파이프라인(파일 로드 · cached_preprocess)은 이 함수 '밖(위)'에서
-    이미 계산되어 spectra_pp 로 전달된다. 이 프래그먼트는 값 추출(③)·방향(④)·
-    서식(⑤)·최종 뷰·스펙트럼 뷰어(⑥)의 값싼 부분(extract_values + apply_transform
+    이미 계산되어 spectra_pp 로 전달된다. 이 프래그먼트는 값 추출·방향·
+    서식·맵·스펙트럼의 값싼 부분(extract_values + apply_transform
     + figure build + render)만 담당한다. 따라서 colormap·라벨·z-range·방향·카메라
     같은 잦은 조정은 전체 스크립트(≈900줄)를 재실행하지 않고 이 프래그먼트만
     재실행하여 즉시(instant) 반영된다.
@@ -1228,16 +1112,13 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
     # min_value(예: 크기 6)로 떨어지므로, 위젯 생성 전에 기본값을 재시드한다.
     init_state()
 
-    # 좌: 컨트롤(③④⑤) · 우: 최종 뷰. 왼쪽에서 값을 조정하면 오른쪽 맵이 즉시 반영되어
-    # "조정하며 결과 보기"가 한 화면에서 된다. gap="large" 로 두 열 사이 여백을 확보.
-    c_ctrl, c_view = st.columns([1, 1.35], gap="large")
-    # ⑤ 서식은 컨트롤이 많아 좁은 열에 넣으면 답답하다. 풀폭 컨테이너를 미리 만들어
-    # 배치는 두 열 '아래'에 두되, 실행은 아래 순서(⑤ → pcfg → 최종 뷰)를 유지한다.
-    fmt_box = st.container()
-
+    # 왼쪽: 맵 · 오른쪽: 조절 탭. 실행 순서는 조절 → 계산 → 맵이어야 하므로
+    # 열만 먼저 만들어 두고 오른쪽부터 채운다.
+    c_view, c_ctrl = st.columns([1.55, 1], gap="large")
     with c_ctrl:
-        # ---- ③ 매핑 값 추출 ----
-        section("③ 매핑 값 추출", "모드별 파수 조건 입력")
+        t_val, t_dir, t_col, t_txt, t_axis = st.tabs(["값", "방향", "색상", "글자", "축"])
+
+    with t_val:
         st.selectbox("추출 모드", MODES, key="ex_mode",
                      format_func=lambda m: MODE_LABELS[m])
         ex_mode_sel = ss.ex_mode
@@ -1265,129 +1146,108 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
                              step=1.0, key="ex_b2")
             st.radio("metric", ["max", "area"], key="ex_metric", horizontal=True)
 
-        st.divider()
-
-        # ---- ④ 방향 정렬 (별도 미리보기 히트맵 제거 → 오른쪽 최종 뷰가 미리보기 겸함) ----
-        section("④ 방향 정렬",
-                "optic 이미지와 방향을 맞추세요 · 결과는 오른쪽 최종 뷰에 실시간 반영")
-        st.selectbox("스캔 방식", SCANS, key="or_scan")
-        st.selectbox("시작 코너", STARTS, key="or_start")
-        st.markdown("**추가 변환 (순서대로 적용)**")
+    with t_dir:
+        st.caption("현미경 사진과 비교하며 맞추세요.")
+        dr1, dr2 = st.columns(2)
+        dr1.selectbox("스캔 방식", SCANS, key="or_scan")
+        dr2.selectbox("시작 코너", STARTS, key="or_start")
+        section("추가 변환", "위에서부터 차례로 적용됩니다.")
         for op in OPS:
             st.checkbox(OP_LABELS[op], key=f"op_{op}")
 
-        # ---- 값 추출 + 그리드 변환 (값싼 연산) ----
-        grid_err = None
-        gridarr = None
-        idx_grid = None
-        try:
-            mode, ex_params = build_extract_params()
-            values = extract.extract_values(spectra_pp, raman.waves, mode, **ex_params)
-            gcfg = build_grid_config()
-            # 파이프라인과 동일: 앞에서부터 nx*ny 포인트만 사용 (초과분 무시)
-            use_n = nx * ny
-            gridarr = grid.apply_transform(values[:use_n], nx, ny, gcfg)
-            idx_grid = grid.apply_transform(
-                np.arange(use_n, dtype=float), nx, ny, gcfg
-            ).round().astype(int)
-        except Exception as e:
-            grid_err = str(e)
+    # ---- 값 추출 + 그리드 변환 (값싼 연산) ----
+    grid_err = None
+    gridarr = None
+    idx_grid = None
+    try:
+        mode, ex_params = build_extract_params()
+        values = extract.extract_values(spectra_pp, raman.waves, mode, **ex_params)
+        gcfg = build_grid_config()
+        # 파이프라인과 동일: 앞에서부터 nx*ny 포인트만 사용 (초과분 무시)
+        use_n = nx * ny
+        gridarr = grid.apply_transform(values[:use_n], nx, ny, gcfg)
+        idx_grid = grid.apply_transform(
+            np.arange(use_n, dtype=float), nx, ny, gcfg
+        ).round().astype(int)
+    except Exception as e:
+        grid_err = str(e)
 
-    with fmt_box:
-        st.divider()
-        # ---- ⑤ 히트맵 서식 ----
-        section("⑤ 히트맵 서식", "colormap · z-range · 축 · colorbar · 폰트")
-        with st.expander("서식 옵션 펼치기", expanded=True):
-            # ---- 텍스트 서식 툴바 (오리진 스타일) ----
-            # 대상 필드를 고르고 B/I/x²/x₂ 를 누르면 그 필드에 마크업이 삽입된다.
-            _tb = st.columns([1.5, 0.45, 0.45, 0.45, 0.45, 2.7], gap="small")
-            _tb[0].selectbox("서식 대상", list(_TB_TARGETS), key="tb_target",
-                             label_visibility="collapsed")
-            _tb[1].button("**B**", key="tb_bold", use_container_width=True,
-                          on_click=_tb_insert, args=("*{}",),
-                          help="볼드 — 대상 텍스트에 *{ } 삽입")
-            _tb[2].button("*I*", key="tb_italic", use_container_width=True,
-                          on_click=_tb_insert, args=("/{}",),
-                          help="이탤릭 — 대상 텍스트에 /{ } 삽입")
-            _tb[3].button("x²", key="tb_sup", use_container_width=True,
-                          on_click=_tb_insert, args=("^{}",),
-                          help="위첨자 — 대상 텍스트에 ^{ } 삽입")
-            _tb[4].button("x₂", key="tb_sub", use_container_width=True,
-                          on_click=_tb_insert, args=("_{}",),
-                          help="아래첨자 — 대상 텍스트에 _{ } 삽입")
-            _tb[5].caption("대상을 고르고 버튼을 누르면 그 텍스트 끝에 마크업이 "
-                           "추가됩니다. 중괄호 `{ }` 안에 서식을 적용할 글자를 넣으세요. "
-                           "직접 타이핑해도 됩니다.")
-            st.divider()
+    with t_col:
+        st.selectbox("색상표", COLORMAPS, key="fmt_cmap")
+        st.radio("2D 채우기", ["픽셀(격자)", "등고선(contour)"],
+                 key="fmt_fill", horizontal=True,
+                 help="2D 화면과 내보내기에만 적용됩니다.")
+        if ss.fmt_fill == "등고선(contour)":
+            st.checkbox("등고선 라인 표시", key="fmt_contour_lines")
+        st.selectbox("보간", ["none", "bilinear"], key="fmt_interp")
+        st.checkbox("세기 범위 자동 (2~98%)", key="fmt_zauto")
+        if not ss.fmt_zauto:
+            z1, z2 = st.columns(2)
+            z1.number_input("최소", key="fmt_zmin", format="%.4g")
+            z2.number_input("최대", key="fmt_zmax", format="%.4g")
+        if gridarr is not None:
+            st.button("현재 데이터 범위를 값으로 고정", on_click=_apply_auto_z, args=(gridarr,),
+                      help="자동 범위를 숫자로 옮겨 적고 고정합니다. 여러 맵을 같은 범위로 "
+                           "비교할 때 씁니다.")
+        cb1, cb2 = st.columns([1.6, 1])
+        cb1.text_input("컬러바 라벨", key="fmt_cbarlabel", placeholder="예: Intensity (a.u.)")
+        cb2.number_input("눈금 개수", min_value=2, max_value=40, step=1, key="fmt_cbarticks",
+                         help="값을 높이면 컬러바와 등고선이 더 연속적으로 보입니다.")
 
-            f1, f2, f3 = st.columns(3, gap="large")
-            with f1:
-                st.selectbox("Colormap", COLORMAPS, key="fmt_cmap")
-                st.radio("2D 채우기", ["픽셀(격자)", "등고선(contour)"],
-                         key="fmt_fill", horizontal=True,
-                         help="픽셀=격자 히트맵, 등고선=Origin 스타일 컬러 컨투어 "
-                              "(2D 뷰·내보내기에만 적용, 3D 표면은 무관)")
-                if ss.fmt_fill == "등고선(contour)":
-                    st.checkbox("등고선 라인 표시", key="fmt_contour_lines",
-                                help="컨투어 채움 위에 겹쳐 그리는 등고선 라인만 켜고 "
-                                     "끕니다 (채움·colorbar 는 그대로).")
-                st.checkbox("z-range 자동 (2–98%)", key="fmt_zauto")
-                if gridarr is not None:
-                    st.button("현재 데이터로 auto z 적용",
-                              on_click=_apply_auto_z, args=(gridarr,))
-                if not ss.fmt_zauto:
-                    st.number_input("z-min", key="fmt_zmin", format="%.4g")
-                    st.number_input("z-max", key="fmt_zmax", format="%.4g")
-            with f2:
-                st.text_input("X 축 라벨", key="fmt_xlabel", placeholder="예: X (μm)")
-                st.text_input("Y 축 라벨", key="fmt_ylabel", placeholder="예: Y (μm)")
-                st.text_input("Z 축 라벨 (3D)", key="fmt_zlabel",
-                              placeholder="비우면 Colorbar 라벨을 따름",
-                              help="3D 표면의 Z축 라벨. 비워두면 Colorbar 라벨과 "
-                                   "같은 값을 사용합니다.")
-                tt1, tt2 = st.columns([1.4, 1], vertical_alignment="bottom")
-                tt1.text_input("제목", key="fmt_title", placeholder="예: Raman Map")
-                tt2.selectbox("위치", ["left", "center", "right"],
-                              key="fmt_title_pos",
-                              format_func=lambda p: {"left": "왼쪽", "center": "가운데",
-                                                     "right": "오른쪽"}[p],
-                              help="제목 위치 (프리셋에 저장됩니다).")
-                st.number_input("Step X (μm)", min_value=0.0001, step=0.1,
-                                key="fmt_stepx", format="%.4g")
-                st.number_input("Step Y (μm)", min_value=0.0001, step=0.1,
-                                key="fmt_stepy", format="%.4g")
-            with f3:
-                st.text_input("Colorbar 라벨", key="fmt_cbarlabel",
-                              placeholder="예: Intensity (a.u.)")
-                st.number_input("Colorbar tick 개수", min_value=2, max_value=40,
-                                step=1, key="fmt_cbarticks")
-                st.caption("값을 높이면 colorbar·컨투어가 더 연속적으로 보입니다.")
-                st.selectbox("폰트", FONTS, key="fmt_font")
-                st.caption("크기·색은 요소 **전체**에 적용됩니다. "
-                           "볼드/이탤릭·첨자는 위쪽 툴바(마크업)를 쓰세요.")
-                # 볼드/이탤릭 체크박스는 제거 — 툴바 마크업(*{ } /{ })으로 갈음.
-                # (fmt_bold_*/fmt_italic_* 키는 프리셋 호환을 위해 세션에 유지)
-                for _lbl, _sz, _col in [
-                    ("라벨", "fmt_fs_label", "fmt_color_label"),
-                    ("눈금", "fmt_fs_tick", "fmt_color_tick"),
-                    ("제목", "fmt_fs_title", "fmt_color_title"),
-                ]:
-                    _r = st.columns([1.0, 1.5, 0.9], vertical_alignment="center")
-                    _r[0].markdown(f"**{_lbl}**")
-                    # 👇 min_value를 1로 낮추고, value를 30으로 명시하여 6으로 돌아가는 현상 원천 차단
-                    _r[1].number_input("크기", min_value=1, max_value=100, 
-                                    value=int(st.session_state.get(_sz, 30)), 
-                                    key=_sz, label_visibility="collapsed")
-                    _r[2].color_picker("색", key=_col, label_visibility="collapsed")
-                st.checkbox("눈금 표시", key="fmt_showticks")
-                st.number_input("눈금 간격 (μm, 0=자동)", min_value=0.0, step=1.0,
-                                key="fmt_tickspacing")
-                st.selectbox("Interpolation", ["none", "bilinear"], key="fmt_interp")
+    with t_txt:
+        tt1, tt2 = st.columns([1.8, 1])
+        tt1.text_input("제목", key="fmt_title", placeholder="예: Raman Map")
+        tt2.selectbox("위치", ["left", "center", "right"], key="fmt_title_pos",
+                      format_func=lambda p: {"left": "왼쪽", "center": "가운데",
+                                             "right": "오른쪽"}[p])
+        lx, ly = st.columns(2)
+        lx.text_input("X축 라벨", key="fmt_xlabel", placeholder="예: X (μm)")
+        ly.text_input("Y축 라벨", key="fmt_ylabel", placeholder="예: Y (μm)")
+        # 화면에서 빠진 위젯은 값이 초기화되므로 2D에서도 항상 둔다
+        st.text_input("Z축 라벨 (3D)", key="fmt_zlabel",
+                      placeholder="비우면 컬러바 라벨과 같음")
 
-        if grid_err is not None:
-            st.error(f"⚠️ {grid_err}")
+        section("굵게 · 기울임 · 첨자",
+                "대상을 고르고 버튼을 누르면 글자 끝에 표시가 붙습니다. "
+                "중괄호 `{ }` 안에 글자를 넣으세요.")
+        _tb = st.columns([2.2, 1, 1, 1, 1], gap="small")
+        _tb[0].selectbox("서식 대상", list(_TB_TARGETS), key="tb_target",
+                         label_visibility="collapsed")
+        for _c, _lb, _k, _mk, _h in zip(
+                _tb[1:], ("**B**", "*I*", "x²", "x₂"),
+                ("tb_bold", "tb_italic", "tb_sup", "tb_sub"),
+                ("*{}", "/{}", "^{}", "_{}"),
+                ("굵게", "기울임", "위첨자", "아래첨자")):
+            _c.button(_lb, key=_k, use_container_width=True, on_click=_tb_insert,
+                      args=(_mk,), help=_h)
+
+        # (fmt_bold_*/fmt_italic_* 키는 프리셋 호환을 위해 세션에만 유지)
+        section("글꼴")
+        st.selectbox("글꼴", FONTS, key="fmt_font", label_visibility="collapsed")
+        for _col, (_lbl, _sz, _clr) in zip(st.columns(3), [
+            ("제목", "fmt_fs_title", "fmt_color_title"),
+            ("라벨", "fmt_fs_label", "fmt_color_label"),
+            ("눈금", "fmt_fs_tick", "fmt_color_tick"),
+        ]):
+            with _col:
+                # value 를 명시해 위젯이 min_value 로 떨어지는 현상을 막는다
+                st.number_input(f"{_lbl} 크기", min_value=1, max_value=100,
+                                value=int(ss.get(_sz, 30)), key=_sz)
+                st.color_picker(f"{_lbl} 색", key=_clr, label_visibility="collapsed")
+
+    with t_axis:
+        ax1, ax2 = st.columns(2)
+        ax1.number_input("Step X (μm)", min_value=0.0001, step=0.1,
+                         key="fmt_stepx", format="%.4g")
+        ax2.number_input("Step Y (μm)", min_value=0.0001, step=0.1,
+                         key="fmt_stepy", format="%.4g")
+        st.checkbox("눈금 표시", key="fmt_showticks")
+        st.number_input("눈금 간격 (μm)", min_value=0.0, step=1.0, key="fmt_tickspacing",
+                        help="0이면 자동으로 정합니다.")
 
     if grid_err is not None:
+        with c_view:
+            st.error(grid_err)
         return
 
     pcfg = build_plot_config(gridarr)
@@ -1395,20 +1255,19 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
     # ---- 보기 방식 + 최종 뷰 (오른쪽 열 = 왼쪽 컨트롤 조정 결과를 즉시 확인) ----
     with c_view:
         st.radio("보기 방식", ["2D 히트맵", "3D 표면(Surface)"],
-                 key="view_mode", horizontal=True)
+                 key="view_mode", horizontal=True, label_visibility="collapsed")
         event = None
         if ss.view_mode == "3D 표면(Surface)":
-            st.caption("🖱️ 마우스 드래그는 자유 관찰용이며 내보내기 각도에는 반영되지 "
-                       "않습니다. 저장할 각도는 아래 슬라이더·프리셋으로 맞추세요.")
             surf_fig = plot.make_surface(gridarr, pcfg)
             st.plotly_chart(surf_fig, use_container_width=True, key="surf3d_plot")
 
             # 카메라 컨트롤 — 화면 == export 각도 동기화 (make_surface 가 eye 계산).
             # 맵 바로 아래에 두어 각도를 돌리며 결과를 같은 시야에서 확인한다.
             cca = st.columns(3)
-            cca[0].slider("방위각 azimuth (°)", -180.0, 180.0, step=1.0, key="cam_azim")
-            cca[1].slider("고도 elevation (°)", 0.0, 90.0, step=1.0, key="cam_elev")
-            cca[2].slider("줌 거리 (클수록 축소)", 1.2, 4.0, step=0.1, key="cam_zoom")
+            cca[0].slider("방위각 (°)", -180.0, 180.0, step=1.0, key="cam_azim")
+            cca[1].slider("고도 (°)", 0.0, 90.0, step=1.0, key="cam_elev")
+            cca[2].slider("거리", 1.2, 4.0, step=0.1, key="cam_zoom",
+                          help="클수록 작게 보입니다.")
             pcb = st.columns(3)
             pcb[0].button("정면 뷰", use_container_width=True,
                           on_click=_set_camera, args=(-90.0, 8.0, 2.4))
@@ -1416,8 +1275,10 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
                           on_click=_set_camera, args=(-45.0, 25.0, 2.2))
             pcb[2].button("위에서 뷰", use_container_width=True,
                           on_click=_set_camera, args=(-90.0, 89.0, 2.2))
+            st.caption("저장되는 각도는 슬라이더 값입니다. 마우스로 돌린 각도는 저장되지 않습니다.")
         else:
             final_fig = plot.make_heatmap(gridarr, pcfg)
+            final_fig.update_layout(height=560)     # 화면에서만 키운다
             if ss.fmt_fill == "등고선(contour)":
                 # go.Contour 는 클릭 포인트 이벤트가 불안정하므로 on_select 를 걸지 않고,
                 # 스펙트럼 QC 는 아래 X/Y 픽셀 입력(폴백)으로 처리한다.
@@ -1430,17 +1291,13 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
                                else "final_contour_nolines")
                 st.plotly_chart(final_fig, use_container_width=True,
                                 key=_contour_key)
-                st.caption("최종 컨투어 맵 — 스펙트럼 QC 는 아래 X/Y 픽셀 입력을 "
-                           "사용하세요.")
             else:
                 # Heatmap 트레이스는 selection 이벤트를 지원하지 않으므로,
                 # 투명 클릭 타깃(산점)을 겹쳐 픽셀 클릭이 확실히 잡히게 한다.
-                plot.add_click_grid(final_fig, *gridarr.shape, pcfg)
+                plot.add_click_grid(final_fig, *gridarr.shape, pcfg, values=gridarr)
                 event = st.plotly_chart(final_fig, use_container_width=True,
                                         key="final_heatmap", on_select="rerun",
                                         selection_mode=("points", "box"))
-                st.caption("픽셀을 클릭하면 아래 ⑥ 스펙트럼 뷰어에 원본 스펙트럼이 "
-                           "표시됩니다.")
 
     # (레거시) 예전 사이드바 Export 가 읽던 최신 값. 이제 이미지/매트릭스 export 는
     # 바로 아래 프래그먼트 내부에서 gridarr/pcfg/ss.view_mode 를 직접 사용하므로
@@ -1453,13 +1310,10 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
     ss["_last_pcfg"] = pcfg
     ss["_last_surface"] = (ss.view_mode == "3D 표면(Surface)")
 
-    st.divider()
-    # ---- ⑥ 스펙트럼 뷰어 ----
-    section("⑥ 스펙트럼 뷰어", "히트맵 클릭 지점의 원본 스펙트럼 (QC)")
+    # ---- 스펙트럼 ----
     ny_g, nx_g = idx_grid.shape
 
     # 클릭 이벤트 → row/col
-    clicked = None
     try:
         pts = event["selection"]["points"]
     except Exception:
@@ -1472,10 +1326,10 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
             if 0 <= row < ny_g and 0 <= col < nx_g:
                 ss.sv_row = row
                 ss.sv_col = col
-                clicked = (row, col)
 
     # 폴백: 수동 픽셀 선택
-    sc1, sc2, _ = st.columns([1, 1, 2])
+    st.divider()
+    sc0, sc1, sc2 = st.columns([4, 1, 1], vertical_alignment="bottom")
     ss.sv_col = min(ss.sv_col, nx_g - 1)
     ss.sv_row = min(ss.sv_row, ny_g - 1)
     sc1.number_input("픽셀 X (열)", min_value=0, max_value=nx_g - 1,
@@ -1486,18 +1340,20 @@ def render_visualization(raman, spectra_pp, nx, ny, wmin, wmax):
     row, col = int(ss.sv_row), int(ss.sv_col)
     orig_idx = int(idx_grid[row, col])
     label = f"(x={col}, y={row}) · 원본 index {orig_idx}"
-    if clicked:
-        st.caption(f"클릭 선택: {label}")
+    with sc0:
+        section("스펙트럼 (전처리 전)", "픽셀 위치를 입력해 확인합니다."
+                if ss.fmt_fill == "등고선(contour)" or ss.view_mode != "2D 히트맵"
+                else "맵에서 픽셀을 클릭하거나 위치를 입력해 확인합니다.")
     spec_fig = plot.make_spectrum_figure(
         raman.waves, raman.spectra[orig_idx],
-        title="원본 스펙트럼 (전처리 전)", point_label=label)
+        title="", point_label=label)
     st.plotly_chart(spec_fig, use_container_width=True, key="spectrum_fig")
 
 
 # ===========================================================================
 # 9. 메인 탭
 # ===========================================================================
-tab_map, tab_batch = st.tabs(["🗺️ 매핑 생성", "📦 배치 처리"])
+tab_map, tab_batch = st.tabs(["매핑", "배치 처리"])
 
 
 # ---------------------------------------------------------------------------
@@ -1505,142 +1361,41 @@ tab_map, tab_batch = st.tabs(["🗺️ 매핑 생성", "📦 배치 처리"])
 # ---------------------------------------------------------------------------
 with tab_map:
     if raman is None:
-        st.info("👈 왼쪽 사이드바에서 라만 매핑 파일을 업로드하세요. "
-                "(.xlsx / .csv / .txt 지원)")
+        st.caption("왼쪽 메뉴에 라만 매핑 파일을 올리면 맵이 바로 그려집니다. "
+                   "(.csv / .txt / .xlsx)")
     else:
         wmin, wmax = float(raman.waves.min()), float(raman.waves.max())
 
-        # 상단 한 줄: ① 데이터 정보(더 중요 → 넓게) | ② 전처리(접힘 기본 → 좁게).
-        # gap="large" 로 두 블록 사이 여백을 확보한다.
-        c_info, c_pre = st.columns([1.6, 1], gap="large")
+        # ---- 파일 요약 한 줄 (자세한 측정 조건은 버튼 안에) ----
+        used = int(st.session_state.nx) * int(st.session_state.ny)
+        facts = [f"{raman.n_points}개 측정점", f"{wmin:.0f} ~ {wmax:.0f} cm⁻¹"]
+        if raman.step_x:
+            facts.append(f"간격 {raman.step_x:g} × {raman.step_y or raman.step_x:g} μm")
+        if used < raman.n_points:
+            facts.append(f"앞에서부터 {used}개 사용")
+        c_line, c_meta = st.columns([6, 1], vertical_alignment="center")
+        c_line.markdown(
+            f"<div class='file-line'><b>{escape(up_name)}</b>"
+            + "".join(f"<span>{escape(f)}</span>" for f in facts) + "</div>",
+            unsafe_allow_html=True)
+        if raman.metadata:
+            with c_meta.popover("측정 조건", use_container_width=True):
+                st.dataframe(
+                    pd.DataFrame([(k, str(v)) for k, v in raman.metadata.items()
+                                  if str(v) != ""], columns=["항목", "값"]),
+                    hide_index=True, use_container_width=True)
 
-        # ---- 파일 정보 ----
-        with c_info:
-            section("① 데이터 정보", "감지된 포맷 · 메타데이터 · 포인트 수")
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("포맷", FORMAT_LABELS.get(raman.source_format,
-                                              raman.source_format))
-            m2.metric("포인트 수", f"{raman.n_points}")
-            m3.metric("파수 채널", f"{raman.n_waves}")
-            m4.metric("파수 범위", f"{wmin:.0f}~{wmax:.0f}")
-            if raman.metadata:
-                with st.expander("메타데이터 전체 보기"):
-                    st.json(raman.metadata)
-            # 그리드 힌트 안내
-            hint = []
-            if raman.map_width:
-                hint.append(f"Map Width={raman.map_width}")
-            if raman.step_x:
-                hint.append(f"Step X/Y={raman.step_x}/{raman.step_y}")
-            if hint:
-                st.caption("메타 힌트: " + ", ".join(hint) +
-                           " · Map Width/Height 는 그리드(nx·ny)에 자동 반영됩니다")
-            _use_n = int(st.session_state.nx) * int(st.session_state.ny)
-            if _use_n < raman.n_points:
-                st.caption(f"ℹ️ XY 매핑 기준 {raman.n_points}개 포인트 중 앞에서부터 "
-                           f"{_use_n}개를 사용합니다 (깊이 스택 등 초과분 "
-                           f"{raman.n_points - _use_n}개 제외).")
-
-            if pipe.get("grid_mismatch"):
-                st.error(f"⚠️ {pipe['grid_mismatch']} — 사이드바에서 nx/ny를 조정하세요.")
-
-        # ---- 전처리 ----
-        with c_pre:
-            section("② 전처리 (선택)", "cosmic · baseline · smoothing · normalize")
-            with st.expander("전처리 옵션 펼치기", expanded=False):
-                # --- Baseline 보정: 라벨 왼쪽 · 선택 버튼 오른쪽(폭 축소) ---
-                #     긴 ALS 경고는 캡션 대신 ⚠️ 호버 툴팁으로 접어 세로 공간을 아낀다.
-                #     Normalization 과 같은 [2.6, 1] 비율 → 두 선택창 폭이 동일.
-                bl1, bl2 = st.columns([2.6, 1], vertical_alignment="center")
-                bl1.markdown(
-                    hint_label(
-                        "Baseline 보정",
-                        info=("스펙트럼 아래 깔린 완만한 배경(형광 등)을 추정해 빼는 단계.\n"
-                              "• als — Asymmetric Least Squares: 피크는 남기고 배경만 "
-                              "반복적으로 추정해 제거. 배경이 복잡해도 잘 맞지만 느림.\n"
-                              "• poly — 다항식 피팅으로 배경을 근사해 제거. 훨씬 빠르지만 "
-                              "배경이 복잡하면 부정확할 수 있음."),
-                        warn=("ALS는 400 스펙트럼에 약 4초 걸립니다(가장 무거운 단계). "
-                              "빠른 작업은 off 또는 poly 를 권장합니다. "
-                              "동일 설정은 캐시되어 재계산 없이 즉시 반영됩니다."),
-                    ),
-                    unsafe_allow_html=True,
-                )
-                bl2.selectbox("Baseline 보정", ["off", "als", "poly"],
-                              key="pp_baseline", label_visibility="collapsed")
-                if st.session_state.pp_baseline == "als":
-                    ba1, ba2, ba3 = st.columns(3)
-                    ba1.number_input("ALS λ (lam)", min_value=1.0,
-                                     step=1000.0, key="pp_als_lam", format="%.0f")
-                    ba2.number_input("ALS p", min_value=0.0001, max_value=0.5,
-                                     step=0.001, key="pp_als_p", format="%.4f")
-                    ba3.number_input("ALS niter", min_value=1, max_value=50,
-                                     step=1, key="pp_als_niter")
-                elif st.session_state.pp_baseline == "poly":
-                    st.number_input("다항식 차수", min_value=0, max_value=15,
-                                    step=1, key="pp_poly_order")
-
-                # --- Normalization: Baseline 바로 아래(구분선 없이, 여백 최소화) ---
-                #     Baseline 과 동일한 [2.6, 1] 비율로 선택창 폭을 맞춘다.
-                nm1, nm2 = st.columns([2.6, 1], vertical_alignment="center")
-                nm1.markdown(
-                    hint_label(
-                        "Normalization",
-                        info=("스펙트럼 간 세기 차이를 없애 비교 가능하게 만드는 단계.\n"
-                              "• max — 각 스펙트럼을 자신의 최댓값으로 나눠 0~1 로 정규화.\n"
-                              "• peak — 지정한 기준 파수의 세기로 나눠, 그 피크 대비 "
-                              "상대 세기로 비교."),
-                    ),
-                    unsafe_allow_html=True,
-                )
-                nm2.selectbox("Normalization", ["off", "max", "peak"],
-                              key="pp_norm", label_visibility="collapsed")
-                if st.session_state.pp_norm == "peak":
-                    st.number_input("기준 파수 (cm⁻¹)", min_value=wmin,
-                                    max_value=wmax, step=1.0, key="pp_norm_peak")
-
-                st.divider()
-
-                # --- Cosmic / Smoothing: 2열 ---
-                c1, c2 = st.columns(2)
-                with c1:
-                    # 라벨이 보이는 위젯은 Streamlit 기본 help(❓ 아이콘)를 그대로 쓴다.
-                    st.checkbox(
-                        "Cosmic ray 제거", key="pp_cosmic",
-                        help=("우주선(cosmic ray)이 검출기에 직접 튀어 생기는 1~2채널 폭의 "
-                              "비정상적으로 뾰족한 스파이크를 제거합니다. 이웃 대비 "
-                              "이상치(MAD 배수 기준)를 찾아 주변 값으로 대체합니다. "
-                              "threshold 가 낮을수록 더 공격적으로 제거합니다."))
-                    if st.session_state.pp_cosmic:
-                        st.number_input("threshold (MAD 배수)", min_value=1.0,
-                                        max_value=20.0, step=0.5, key="pp_cosmic_thr")
-                        st.number_input("window (홀수)", min_value=3, max_value=51,
-                                        step=2, key="pp_cosmic_win")
-                with c2:
-                    st.checkbox(
-                        "Savitzky-Golay 평활", key="pp_smooth",
-                        help=("이동 창 안에서 다항식을 피팅해 노이즈를 줄이는 필터. "
-                              "단순 이동평균과 달리 피크의 높이·폭을 비교적 잘 보존합니다.\n"
-                              "• window — 창 크기(홀수). 클수록 매끄럽지만 피크가 뭉개짐.\n"
-                              "• polyorder — 피팅 다항식 차수. 낮을수록 더 강하게 평활."))
-                    if st.session_state.pp_smooth:
-                        st.number_input("window (홀수)", min_value=3, max_value=101,
-                                        step=2, key="pp_smooth_win")
-                        st.number_input("polyorder", min_value=0, max_value=10,
-                                        step=1, key="pp_smooth_poly")
-
-        st.divider()
-
-        # ---- ③~⑥ 시각화·서식·렌더 (프래그먼트) ----
+        # ---- 시각화·서식·렌더 (프래그먼트) ----
         # colormap·라벨·z-range·방향·카메라 등 값싼 조정은 이 프래그먼트만 재실행하여
         # 즉시 반영된다(전체 스크립트/전처리 재실행 없음). nx/ny·파일·전처리 변경만
-        # 전체 rerun 을 유발하며 그것들은 프래그먼트 밖(사이드바/②)에 있다.
+        # 전체 rerun 을 유발하며 그것들은 프래그먼트 밖(사이드바)에 있다.
         if pipe["ok"]:
             render_visualization(
                 raman, pipe["spectra_pp"],
                 int(st.session_state.nx), int(st.session_state.ny), wmin, wmax)
         elif pipe["error"]:
-            st.error(f"⚠️ {pipe['error']}")
+            hint = " 왼쪽 메뉴에서 nx · ny 를 고치세요." if pipe.get("grid_mismatch") else ""
+            st.error(f"{pipe['error']}{hint}")
         else:
             st.info("사이드바에서 그리드(nx×ny)를 데이터 포인트 수에 맞추면 "
                     "시각화가 표시됩니다.")
@@ -1650,9 +1405,8 @@ with tab_map:
 # 탭 2 — 배치 처리
 # ---------------------------------------------------------------------------
 with tab_batch:
-    section("📦 배치 처리", "여러 파일에 현재 설정을 일괄 적용 → ZIP 다운로드")
-    st.caption("현재 탭①의 전처리·추출·방향·서식 설정을 그대로 각 파일에 적용합니다. "
-               "그리드 크기(nx×ny)와 포인트 수가 맞는 파일만 처리됩니다.")
+    st.caption("지금 설정을 여러 파일에 똑같이 적용해 ZIP으로 받습니다. "
+               "그리드(nx × ny)가 맞는 파일만 처리됩니다.")
 
     batch_files = st.file_uploader(
         "여러 라만 매핑 파일 업로드", type=["xlsx", "xls", "csv", "txt", "tsv"],
@@ -1701,11 +1455,11 @@ with tab_batch:
     if st.session_state.get("_batch_zip"):
         res = st.session_state.get("_batch_results", [])
         errs = st.session_state.get("_batch_errors", [])
-        st.success(f"✅ 처리 완료: {len(res)}개 파일 (2D PNG + 3D PNG + CSV)")
+        st.success(f"처리 완료: {len(res)}개 파일 (2D PNG + 3D PNG + CSV)")
         if errs:
-            with st.expander(f"⚠️ 실패 {len(errs)}건"):
+            with st.expander(f"실패 {len(errs)}건"):
                 for e in errs:
                     st.write("• " + e)
-        st.download_button("📥 결과 ZIP 다운로드", st.session_state["_batch_zip"],
+        st.download_button("결과 ZIP 다운로드", st.session_state["_batch_zip"],
                            "raman_batch.zip", "application/zip",
                            type="primary", use_container_width=True)
