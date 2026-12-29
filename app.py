@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -165,6 +166,18 @@ _LOGO_URL = f"{_STATIC}/logo.png"
 
 _has_logo = (APP_DIR / "static" / "logo.png").exists()
 
+def _header_bg() -> str:
+    """머리글 배경의 CSS url(). liquid_bg.jpg 를 잘라 줄인 약 10KB 사본을 인라인한다
+    (Streamlit Cloud 의 정적 서빙이 jpg 에 500 을 준 적이 있어 URL 로 두지 않는다)."""
+    f = APP_DIR / "static" / "header_bg.jpg"
+    if not f.exists():
+        return "linear-gradient(#fdf0ec, #ffffff)"
+    return "url(data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode() + ")"
+
+
+_HEADER_BG = _header_bg()
+
+
 custom_css = f"""
 <style>
 /* Pretendard(SIL OFL, 자유 재배포) 를 static/ 에서 자체 서빙 — CDN(jsdelivr) 의존을
@@ -192,20 +205,30 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {{
 }}
 
 /* 색은 흰 바탕 + 회색 선 + 강조색 하나. 상자 대신 여백과 얇은 선으로 구획한다. */
-.stApp {{ background: #ffffff; }}
+/* 배경: 위쪽 머리글 뒤에만 옅게 깔고 아래로 갈수록 흰색이 된다 */
+.stApp {{
+    background:
+        linear-gradient(180deg, rgba(255,255,255,0.42) 0, rgba(255,255,255,0.72) 90px, #ffffff 180px),
+        {_HEADER_BG} top center / 100% 180px no-repeat, #ffffff;
+}}
 [data-testid="stHeader"] {{ background: transparent; }}
-[data-testid="stSidebar"] {{ background: #faf8f7; border-right: 1px solid #ebe6e3; }}
+[data-testid="stSidebar"] {{ background: rgba(250,248,247,0.82); border-right: 1px solid #ebe6e3; }}
 
 .block-container {{
     max-width: 1560px;
     margin: 0 auto;
-    padding: 2.6rem 4.6rem 3rem 2.5rem;   /* 오른쪽은 ? 단추 자리 */
+    padding: 2.6rem 2.5rem 3rem;
 }}
 
 /* 머리글: 로고 + 이름 한 줄 */
 .app-head {{ display: flex; align-items: center; gap: 10px; }}
 .app-head img {{ height: 28px; width: auto; }}
 .app-head b {{ font-size: 1.25rem; font-weight: 700; color: #1a1a1a; letter-spacing: -0.3px; }}
+
+/* 사용 설명서 단추 (누르면 _MANUAL_HTML 의 패널이 열린다) */
+.manual-open {{ margin-left: auto; padding: 6px 16px; border-radius: 0.5rem; cursor: pointer;
+                font-size: 0.95rem; user-select: none; background: #fdece6; color: #c53a17; border: 1px solid #f9d3c6; font-weight: 600; white-space: nowrap; }}
+.manual-open:hover {{ border-color: {ACCENT}; }}
 
 /* 파일 요약 한 줄 */
 .file-line {{ color: #7a716c; font-size: 0.9rem; line-height: 1.6; padding-top: 6px;
@@ -252,6 +275,9 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {{
 
 /* 버튼 */
 .stButton > button:hover, .stDownloadButton > button:hover {{ border-color: {ACCENT}; color: {ACCENT}; }}
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{
+    background: linear-gradient(135deg, {ACCENT}, #f68b21); border: 0; color: #fff;
+}}
 .stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover {{ color: #fff; }}
 </style>
 """
@@ -291,13 +317,6 @@ _MANUAL_HTML = r"""
     style.textContent = `
       #nbedl-manual-root, #nbedl-manual-root * { box-sizing: border-box;
         font-family: 'Pretendard', -apple-system, 'Nanum Gothic', sans-serif; }
-      #nbedl-manual-tab {
-        position: fixed; right: 18px; bottom: 64px; z-index: 999990;
-        width: 36px; height: 36px; border-radius: 50%; cursor: pointer;
-        display: flex; align-items: center; justify-content: center;
-        background: #fff; color: #7a716c; border: 1px solid #ddd6d2;
-        font-weight: 700; font-size: 16px; user-select: none; }
-      #nbedl-manual-tab:hover { color: #ed542b; border-color: #ed542b; }
       #nbedl-manual-backdrop {
         position: fixed; inset: 0; z-index: 2147483100;
         background: rgba(20,20,28,0.34);
@@ -345,7 +364,6 @@ _MANUAL_HTML = r"""
     var root = pdoc.createElement('div');
     root.id = 'nbedl-manual-root';
     root.innerHTML = `
-      <div id="nbedl-manual-tab" role="button" title="사용 설명서" aria-label="사용 설명서">?</div>
       <div id="nbedl-manual-backdrop"></div>
       <div id="nbedl-manual-panel">
         <button id="nbedl-manual-close" aria-label="닫기">✕</button>
@@ -385,8 +403,16 @@ _MANUAL_HTML = r"""
     // rerun 직후 복원: class 를 즉시 부여하므로 열려 있던 상태가 그대로 유지됨
     setOpen(wasOpen);
 
-    root.querySelector('#nbedl-manual-tab')
-        .addEventListener('click', function () { setOpen(true); });
+    // 여는 단추(.manual-open)는 머리글에 있다. rerun 마다 다시 그려지므로 문서에
+    // 한 번만 위임해 둔다.
+    if (!pwin.__nbedlManualBtn) {
+      pwin.__nbedlManualBtn = true;
+      pdoc.addEventListener('click', function (e) {
+        if (!(e.target.closest && e.target.closest('.manual-open'))) return;
+        var r = pdoc.getElementById('nbedl-manual-root');
+        if (r) { r.classList.add('open'); pwin.__nbedlManualOpen = true; }
+      });
+    }
     root.querySelector('#nbedl-manual-close')
         .addEventListener('click', function () { setOpen(false); });
     root.querySelector('#nbedl-manual-backdrop')
@@ -807,7 +833,8 @@ with st.sidebar:
 # 6. 타이틀 헤더
 # ===========================================================================
 logo_img = (f"<img src='{_LOGO_URL}' alt=''/>" if _has_logo else "")
-st.markdown(f"<div class='app-head'>{logo_img}<b>Raman Mapping Studio</b></div>",
+st.markdown(f"<div class='app-head'>{logo_img}<b>Raman Mapping Studio</b>"
+            "<span class='manual-open' role='button'>사용 설명서</span></div>",
             unsafe_allow_html=True)
 
 if load_error:
